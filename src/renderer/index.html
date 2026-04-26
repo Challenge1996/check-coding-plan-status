@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coding Plan 额度查询工具</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="header">
+      <h1>Coding Plan 额度查询工具</h1>
+      <p class="subtitle">查询各厂商 API 模型的剩余额度</p>
+    </header>
+
+    <main class="main-content">
+      <section class="control-panel">
+        <div class="form-group">
+          <label for="provider-select">选择厂商：</label>
+          <select id="provider-select" class="form-control">
+            <option value="">-- 请选择厂商 --</option>
+          </select>
+        </div>
+
+        <div id="api-key-section" class="api-key-section" style="display: none;">
+          <div class="form-group">
+            <label for="api-key-input" id="api-key-label">API Key：</label>
+            <div class="api-key-input-group">
+              <input type="password" id="api-key-input" class="form-control" placeholder="请输入 API Key">
+              <button id="toggle-visibility" class="btn btn-secondary" title="显示/隐藏">
+                👁️
+              </button>
+            </div>
+          </div>
+
+          <div class="button-group">
+            <button id="save-key-btn" class="btn btn-primary">
+              💾 保存密钥
+            </button>
+            <button id="delete-key-btn" class="btn btn-danger" style="display: none;">
+              🗑️ 删除密钥
+            </button>
+            <button id="query-btn" class="btn btn-success">
+              🔍 查询额度
+            </button>
+            <button id="refresh-btn" class="btn btn-secondary" style="display: none;">
+              🔄 刷新
+            </button>
+          </div>
+
+          <div id="key-status" class="key-status" style="display: none;">
+            <span class="status-icon"></span>
+            <span class="status-text"></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="loading-section" class="loading-section" style="display: none;">
+        <div class="loading-spinner"></div>
+        <p>正在查询中...</p>
+      </section>
+
+      <section id="error-section" class="error-section" style="display: none;">
+        <div class="error-icon">❌</div>
+        <p id="error-message"></p>
+      </section>
+
+      <section id="results-section" class="results-section" style="display: none;">
+        <div class="results-header">
+          <h2 id="results-title">查询结果</h2>
+          <span id="query-time" class="query-time"></span>
+        </div>
+        
+        <div class="table-container">
+          <table id="quota-table" class="quota-table">
+            <thead>
+              <tr>
+                <th>模型名称</th>
+                <th>类型</th>
+                <th>总额度</th>
+                <th>已使用</th>
+                <th>剩余</th>
+                <th>使用率</th>
+                <th>有效期</th>
+                <th>剩余时间</th>
+              </tr>
+            </thead>
+            <tbody id="quota-tbody">
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>© 2025 Coding Plan Checker</p>
+    </footer>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
