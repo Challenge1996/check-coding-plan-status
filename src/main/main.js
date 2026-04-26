@@ -1,10 +1,13 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
-const { setupIpcHandlers } = require('./ipc-handlers');
+
+console.log('=== 应用启动 ===');
 
 let mainWindow;
 
 function createWindow() {
+  console.log('创建窗口...');
+  
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -19,10 +22,10 @@ function createWindow() {
     icon: path.join(__dirname, '../assets/icon.png'),
   });
 
-  if (process.env.NODE_ENV === 'development') {
-    mainWindow.webContents.openDevTools();
-  }
+  console.log('打开开发者工具...');
+  mainWindow.webContents.openDevTools();
 
+  console.log('加载页面:', path.join(__dirname, '../renderer/index.html'));
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
   mainWindow.on('closed', () => {
@@ -31,7 +34,16 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  setupIpcHandlers();
+  console.log('App ready, 设置 IPC handlers...');
+  
+  try {
+    const { setupIpcHandlers } = require('./ipc-handlers');
+    setupIpcHandlers();
+    console.log('IPC handlers 设置成功');
+  } catch (error) {
+    console.error('设置 IPC handlers 失败:', error);
+  }
+  
   createWindow();
 
   app.on('activate', () => {

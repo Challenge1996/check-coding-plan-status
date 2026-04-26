@@ -30,7 +30,7 @@ class App {
     this.resultsSection = document.getElementById('results-section');
     this.resultsTitle = document.getElementById('results-title');
     this.queryTime = document.getElementById('query-time');
-    this.quotaTbody = document.getElementById('quota-tbody');
+    this.cardsContainer = document.getElementById('cards-container');
   }
 
   initEventListeners() {
@@ -55,20 +55,23 @@ class App {
   async loadProviders() {
     try {
       const result = await electronAPI.getAllProviders();
+      console.log('加载厂商列表结果:', result);
       
       if (result.success && result.data && result.data.length > 0) {
         this.providerSelect.innerHTML = '<option value="">-- 请选择厂商 --</option>';
         
         result.data.forEach(provider => {
+          console.log('注册厂商:', provider);
           const option = document.createElement('option');
           option.value = provider.id;
           option.textContent = provider.displayName || provider.name;
           this.providerSelect.appendChild(option);
         });
       } else {
-        this.showError('未找到可用的厂商配置');
+        this.showError('未找到可用的厂商配置: ' + (result.error || '数据为空'));
       }
     } catch (error) {
+      console.error('加载厂商列表异常:', error);
       this.showError('加载厂商列表失败: ' + error.message);
     }
   }
@@ -166,7 +169,10 @@ class App {
 
     try {
       const apiKey = this.apiKeyInput.value.trim() || null;
+      console.log('查询额度, providerId:', this.currentProviderId, '有输入key:', !!apiKey);
+      
       const result = await electronAPI.queryQuota(this.currentProviderId, apiKey);
+      console.log('查询结果:', result);
 
       this.loadingSection.style.display = 'none';
 
@@ -178,6 +184,7 @@ class App {
       }
     } catch (error) {
       this.loadingSection.style.display = 'none';
+      console.error('查询异常:', error);
       this.showError('查询失败: ' + error.message);
     }
   }
@@ -202,74 +209,114 @@ class App {
       this.queryTime.textContent = '';
     }
 
-    this.quotaTbody.innerHTML = '';
+    this.cardsContainer.innerHTML = '';
 
     if (!data.models || data.models.length === 0) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = '<td colspan="8" style="text-align: center; padding: 2rem; color: var(--text-secondary);">暂无额度数据</td>';
-      this.quotaTbody.appendChild(tr);
+      this.cardsContainer.innerHTML = `
+        <div class="empty-card">
+          <div class="empty-card-icon">📭</div>
+          <div class="empty-card-text">暂无额度数据</div>
+        </div>
+      `;
       return;
     }
+
+    const cardItems = [];
 
     data.models.forEach(model => {
       const hasInterval = model.interval && model.interval.total > 0;
       const hasWeekly = model.weekly && model.weekly.total > 0;
 
       if (hasInterval) {
-        this.addModelRow(model, 'interval');
+        cardItems.push(this.createModelCard(model, 'interval'));
       }
 
       if (hasWeekly) {
-        this.addModelRow(model, 'weekly');
+        cardItems.push(this.createModelCard(model, 'weekly'));
       }
 
       if (!hasInterval && !hasWeekly) {
-        this.addModelRow(model, 'interval');
+        cardItems.push(this.createModelCard(model, 'interval'));
       }
     });
+
+    this.cardsContainer.innerHTML = cardItems.join('');
   }
 
-  addModelRow(model, type) {
+  createModelCard(model, type) {
     const data = type === 'interval' ? model.interval : model.weekly;
-    const tr = document.createElement('tr');
+    const usageRate = data.usageRate || 0;
+    const usageClass = this.getUsageClass(usageRate);
+    const statusClass = this.getStatusClass(usageRate, data.total);
 
-    const usageRateClass = this.getUsageRateClass(data.usageRate);
+    const typeLabel = type === 'interval' ? '周期' : '周';
+    const badgeClass = type === 'interval' ? 'interval' : 'weekly';
 
-    tr.innerHTML = `
-      <td>
-        <span class="model-name" title="${this.escapeHtml(model.modelName)}">
-          ${this.escapeHtml(model.modelName)}
-        </span>
-      </td>
-      <td>
-        <span class="interval-badge ${type}">
-          ${type === 'interval' ? '周期' : '周'}
-        </span>
-      </td>
-      <td>${data.total || 0}</td>
-      <td>${data.used || 0}</td>
-      <td>${data.remaining || 0}</td>
-      <td>
-        <div class="usage-rate">
-          <div class="usage-bar-container">
-            <div class="usage-bar ${usageRateClass}" style="width: ${Math.min(data.usageRate, 100)}%"></div>
+    const validPeriod = data.startTime && data.endTime 
+      ? `${data.startTime} ~ ${data.endTime}` 
+      : '-';
+
+    return `
+      <div class="model-card status-${statusClass}">
+        <div class="model-card-header">
+          <div class="model-name" title="${this.escapeHtml(model.modelName)}">
+            ${this.escapeHtml(model.modelName)}
           </div>
-          <span class="usage-rate-value ${usageRateClass}">${data.usageRate}%</span>
+          <span class="model-type-badge ${badgeClass}">${typeLabel}</span>
         </div>
-      </td>
-      <td>
-        ${data.startTime && data.endTime ? `${data.startTime} ~ ${data.endTime}` : '-'}
-      </td>
-      <td>${data.remainsTime || '-'}</td>
+        
+        <div class="model-stats">
+          <div class="stat-item">
+            <div class="stat-label">总额度</div>
+            <div class="stat-value">${data.total || 0}</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">已使用</div>
+            <div class="stat-value">${data.used || 0}</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">剩余</div>
+            <div class="stat-value ${data.remaining > 0 ? 'positive' : 'negative'}">
+              ${data.remaining || 0}
+            </div>
+          </div>
+        </div>
+        
+        <div class="progress-section">
+          <div class="progress-header">
+            <span class="progress-label">使用率</span>
+            <span class="progress-percent ${usageClass}">${usageRate}%</span>
+          </div>
+          <div class="progress-bar-container">
+            <div class="progress-bar ${usageClass}" style="width: ${Math.min(usageRate, 100)}%"></div>
+          </div>
+        </div>
+        
+        <div class="model-info">
+          <div class="info-item">
+            <span class="info-label">有效期</span>
+            <span class="info-value">${validPeriod}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">剩余时间</span>
+            <span class="info-value">${data.remainsTime || '-'}</span>
+          </div>
+        </div>
+      </div>
     `;
-
-    this.quotaTbody.appendChild(tr);
   }
 
-  getUsageRateClass(rate) {
-    if (rate >= 80) return 'high';
-    if (rate >= 50) return 'medium';
-    return 'low';
+  getUsageClass(rate) {
+    if (rate >= 80) return 'danger';
+    if (rate >= 50) return 'warning';
+    return 'success';
+  }
+
+  getStatusClass(rate, total) {
+    if (!total || total <= 0) return 'empty';
+    if (rate >= 80) return 'danger';
+    if (rate >= 50) return 'warning';
+    return 'success';
   }
 
   hideAllSections() {
