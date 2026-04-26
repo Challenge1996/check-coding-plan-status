@@ -1,7 +1,14 @@
-const { electronAPI } = window;
+console.log('=== renderer.js 加载 ===');
+console.log('window.electronAPI 存在吗?:', typeof window.electronAPI !== 'undefined');
+console.log('window.electronAPI:', window.electronAPI);
+
+const electronAPI = window.electronAPI;
 
 class App {
   constructor() {
+    console.log('=== App 构造函数 ===');
+    console.log('electronAPI:', electronAPI);
+    
     this.currentProviderId = null;
     this.currentProviderInfo = null;
     this.lastQueryResult = null;
@@ -12,6 +19,7 @@ class App {
   }
 
   initElements() {
+    console.log('initElements');
     this.providerSelect = document.getElementById('provider-select');
     this.apiKeySection = document.getElementById('api-key-section');
     this.apiKeyInput = document.getElementById('api-key-input');
@@ -31,9 +39,12 @@ class App {
     this.resultsTitle = document.getElementById('results-title');
     this.queryTime = document.getElementById('query-time');
     this.cardsContainer = document.getElementById('cards-container');
+    
+    console.log('providerSelect:', this.providerSelect);
   }
 
   initEventListeners() {
+    console.log('initEventListeners');
     this.providerSelect.addEventListener('change', (e) => this.onProviderChange(e.target.value));
     this.toggleVisibilityBtn.addEventListener('click', () => this.toggleApiKeyVisibility());
     this.saveKeyBtn.addEventListener('click', () => this.saveApiKey());
@@ -49,34 +60,58 @@ class App {
   }
 
   async init() {
+    console.log('init, 开始加载厂商列表...');
     await this.loadProviders();
   }
 
   async loadProviders() {
+    console.log('loadProviders 开始');
+    
+    if (!electronAPI) {
+      console.error('electronAPI 不可用!');
+      this.showError('electronAPI 不可用，IPC 通信失败');
+      return;
+    }
+
+    if (!electronAPI.getAllProviders) {
+      console.error('electronAPI.getAllProviders 不存在!');
+      this.showError('IPC 方法 getAllProviders 不存在');
+      return;
+    }
+
     try {
+      console.log('调用 electronAPI.getAllProviders...');
       const result = await electronAPI.getAllProviders();
       console.log('加载厂商列表结果:', result);
       
       if (result.success && result.data && result.data.length > 0) {
+        console.log('找到', result.data.length, '个厂商');
+        
         this.providerSelect.innerHTML = '<option value="">-- 请选择厂商 --</option>';
         
         result.data.forEach(provider => {
-          console.log('注册厂商:', provider);
+          console.log('添加厂商选项:', provider);
           const option = document.createElement('option');
           option.value = provider.id;
           option.textContent = provider.displayName || provider.name;
           this.providerSelect.appendChild(option);
         });
+        
+        console.log('下拉列表现在有', this.providerSelect.options.length, '个选项');
       } else {
+        console.error('厂商列表为空:', result);
         this.showError('未找到可用的厂商配置: ' + (result.error || '数据为空'));
       }
     } catch (error) {
       console.error('加载厂商列表异常:', error);
+      console.error('error.message:', error.message);
+      console.error('error.stack:', error.stack);
       this.showError('加载厂商列表失败: ' + error.message);
     }
   }
 
   async onProviderChange(providerId) {
+    console.log('onProviderChange:', providerId);
     this.hideAllSections();
     
     if (!providerId) {
@@ -91,6 +126,7 @@ class App {
 
     try {
       const result = await electronAPI.getProviderInfo(providerId);
+      console.log('getProviderInfo 结果:', result);
       
       if (result.success) {
         this.currentProviderInfo = result.data;
@@ -106,6 +142,7 @@ class App {
         }
       }
     } catch (error) {
+      console.error('加载厂商信息失败:', error);
       this.showError('加载厂商信息失败: ' + error.message);
     }
   }
@@ -351,6 +388,11 @@ class App {
   }
 }
 
+console.log('等待 DOMContentLoaded...');
+
 document.addEventListener('DOMContentLoaded', () => {
+  console.log('DOMContentLoaded 触发，创建 App 实例');
   new App();
 });
+
+console.log('renderer.js 加载完成');
