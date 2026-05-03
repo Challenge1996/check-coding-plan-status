@@ -8,77 +8,78 @@
 </head>
 <body>
   <div id="app">
-    <header class="header">
-      <h1>Coding Plan 额度查询工具</h1>
-      <p class="subtitle">查询各厂商 API 模型的剩余额度</p>
-    </header>
-
-    <main class="main-content">
-      <section class="control-panel">
+    <header class="top-bar">
+      <div class="top-bar-left">
         <div class="form-group">
           <label for="provider-select">选择厂商：</label>
           <select id="provider-select" class="form-control">
             <option value="">-- 请选择厂商 --</option>
+            <option value="Minimax">Minimax</option>
           </select>
         </div>
+      </div>
+      <div class="top-bar-right">
+        <button id="add-key-btn" class="btn btn-primary">
+          ➕ 添加 Key
+        </button>
+        <button id="batch-query-btn" class="btn btn-success">
+          🔄 批量查询
+        </button>
+      </div>
+    </header>
 
-        <div id="api-key-section" class="api-key-section" style="display: none;">
+    <main class="main-content">
+      <div class="table-container">
+        <table id="quota-table" class="quota-table">
+          <thead>
+            <tr id="table-header-row">
+            </tr>
+          </thead>
+          <tbody id="table-body">
+            <tr class="empty-row">
+              <td colspan="8" class="empty-cell">无可用数据</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="status-section">
+        <div id="status-indicator" class="status-indicator idle"></div>
+        <span id="status-text" class="status-text">就绪</span>
+      </div>
+      <div id="error-container" class="error-container" style="display: none;">
+        <span class="error-icon">⚠️</span>
+        <span id="error-message" class="error-message"></span>
+        <button id="close-error-btn" class="close-error-btn">✕</button>
+      </div>
+    </footer>
+
+    <div id="add-key-modal" class="modal" style="display: none;">
+      <div class="modal-overlay"></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>添加 API Key</h3>
+          <button id="close-modal-btn" class="close-modal-btn">✕</button>
+        </div>
+        <div class="modal-body">
           <div class="form-group">
-            <label for="api-key-input" id="api-key-label">API Key：</label>
+            <label for="new-api-key-input" id="api-key-label">API Key：</label>
             <div class="api-key-input-group">
-              <input type="password" id="api-key-input" class="form-control" placeholder="请输入 API Key">
-              <button id="toggle-visibility" class="btn btn-secondary" title="显示/隐藏">
+              <input type="password" id="new-api-key-input" class="form-control" placeholder="请输入 API Key">
+              <button id="toggle-visibility-btn" class="btn btn-secondary" title="显示/隐藏">
                 👁️
               </button>
             </div>
           </div>
-
-          <div class="button-group">
-            <button id="save-key-btn" class="btn btn-primary">
-              💾 保存密钥
-            </button>
-            <button id="delete-key-btn" class="btn btn-danger" style="display: none;">
-              🗑️ 删除密钥
-            </button>
-            <button id="query-btn" class="btn btn-success">
-              🔍 查询额度
-            </button>
-            <button id="refresh-btn" class="btn btn-secondary" style="display: none;">
-              🔄 刷新
-            </button>
-          </div>
-
-          <div id="key-status" class="key-status" style="display: none;">
-            <span class="status-icon"></span>
-            <span class="status-text"></span>
-          </div>
         </div>
-      </section>
-
-      <section id="loading-section" class="loading-section" style="display: none;">
-        <div class="loading-spinner"></div>
-        <p>正在查询中...</p>
-      </section>
-
-      <section id="error-section" class="error-section" style="display: none;">
-        <div class="error-icon">❌</div>
-        <p id="error-message"></p>
-      </section>
-
-      <section id="results-section" class="results-section" style="display: none;">
-        <div class="results-header">
-          <h2 id="results-title">查询结果</h2>
-          <span id="query-time" class="query-time"></span>
+        <div class="modal-footer">
+          <button id="cancel-add-btn" class="btn btn-secondary">取消</button>
+          <button id="confirm-add-btn" class="btn btn-primary">确认添加</button>
         </div>
-        
-        <div id="cards-container" class="cards-container">
-        </div>
-      </section>
-    </main>
-
-    <footer class="footer">
-      <p>© 2025 Coding Plan Checker</p>
-    </footer>
+      </div>
+    </div>
   </div>
 
   <script src="renderer.js"></script>

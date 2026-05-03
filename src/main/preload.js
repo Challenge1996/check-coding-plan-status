@@ -26,6 +26,38 @@ try {
         return { success: false, error: error.message };
       }
     },
+    getTableColumns: async (providerId) => {
+      console.log('preload: getTableColumns 被调用, providerId:', providerId);
+      try {
+        return await ipcRenderer.invoke('get-table-columns', providerId);
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    },
+    addApiKey: async (providerId, apiKey) => {
+      console.log('preload: addApiKey 被调用');
+      try {
+        return await ipcRenderer.invoke('add-api-key', providerId, apiKey);
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    },
+    getAllApiKeys: async (providerId) => {
+      console.log('preload: getAllApiKeys 被调用, providerId:', providerId);
+      try {
+        return await ipcRenderer.invoke('get-all-api-keys', providerId);
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    },
+    deleteApiKeyById: async (keyId) => {
+      console.log('preload: deleteApiKeyById 被调用, keyId:', keyId);
+      try {
+        return await ipcRenderer.invoke('delete-api-key-by-id', keyId);
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    },
     saveApiKey: async (providerId, apiKey) => {
       console.log('preload: saveApiKey 被调用');
       try {
@@ -34,16 +66,16 @@ try {
         return { success: false, error: error.message };
       }
     },
-    getApiKey: async (providerId) => {
+    getApiKey: async (keyId) => {
       try {
-        return await ipcRenderer.invoke('get-api-key', providerId);
+        return await ipcRenderer.invoke('get-api-key', keyId);
       } catch (error) {
         return { success: false, error: error.message };
       }
     },
-    deleteApiKey: async (providerId) => {
+    deleteApiKey: async (keyId) => {
       try {
-        return await ipcRenderer.invoke('delete-api-key', providerId);
+        return await ipcRenderer.invoke('delete-api-key', keyId);
       } catch (error) {
         return { success: false, error: error.message };
       }
@@ -55,12 +87,26 @@ try {
         return { success: false, error: error.message };
       }
     },
-    queryQuota: async (providerId, apiKey) => {
-      console.log('preload: queryQuota 被调用, providerId:', providerId);
+    queryQuota: async (providerId, keyId) => {
+      console.log('preload: queryQuota 被调用, providerId:', providerId, 'keyId:', keyId);
       try {
-        return await ipcRenderer.invoke('query-quota', providerId, apiKey);
+        return await ipcRenderer.invoke('query-quota', providerId, keyId);
       } catch (error) {
         console.error('preload: queryQuota 错误:', error);
+        return { success: false, error: error.message };
+      }
+    },
+    updateKeyQuotaData: async (keyId, quotaData) => {
+      try {
+        return await ipcRenderer.invoke('update-key-quota-data', keyId, quotaData);
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    },
+    migrateLegacyKey: async (providerId) => {
+      try {
+        return await ipcRenderer.invoke('migrate-legacy-key', providerId);
+      } catch (error) {
         return { success: false, error: error.message };
       }
     },

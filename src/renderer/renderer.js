@@ -1,17 +1,19 @@
 console.log('=== renderer.js 加载 ===');
 console.log('window.electronAPI 存在吗?:', typeof window.electronAPI !== 'undefined');
-console.log('window.electronAPI:', window.electronAPI);
 
 const electronAPI = window.electronAPI;
 
 class App {
   constructor() {
     console.log('=== App 构造函数 ===');
-    console.log('electronAPI:', electronAPI);
     
     this.currentProviderId = null;
     this.currentProviderInfo = null;
-    this.lastQueryResult = null;
+    this.currentTableColumns = [];
+    this.apiKeysData = new Map();
+    this.queryResults = new Map();
+    this.isQuerying = false;
+    this.queryingKeyIds = new Set();
     
     this.initElements();
     this.initEventListeners();
@@ -20,41 +22,68 @@ class App {
 
   initElements() {
     console.log('initElements');
+    
     this.providerSelect = document.getElementById('provider-select');
-    this.apiKeySection = document.getElementById('api-key-section');
-    this.apiKeyInput = document.getElementById('api-key-input');
-    this.apiKeyLabel = document.getElementById('api-key-label');
-    this.toggleVisibilityBtn = document.getElementById('toggle-visibility');
+    this.addKeyBtn = document.getElementById('add-key-btn');
+    this.batchQueryBtn = document.getElementById('batch-query-btn');
     
-    this.saveKeyBtn = document.getElementById('save-key-btn');
-    this.deleteKeyBtn = document.getElementById('delete-key-btn');
-    this.queryBtn = document.getElementById('query-btn');
-    this.refreshBtn = document.getElementById('refresh-btn');
+    this.tableHeaderRow = document.getElementById('table-header-row');
+    this.tableBody = document.getElementById('table-body');
     
-    this.keyStatus = document.getElementById('key-status');
-    this.loadingSection = document.getElementById('loading-section');
-    this.errorSection = document.getElementById('error-section');
+    this.statusIndicator = document.getElementById('status-indicator');
+    this.statusText = document.getElementById('status-text');
+    this.errorContainer = document.getElementById('error-container');
     this.errorMessage = document.getElementById('error-message');
-    this.resultsSection = document.getElementById('results-section');
-    this.resultsTitle = document.getElementById('results-title');
-    this.queryTime = document.getElementById('query-time');
-    this.cardsContainer = document.getElementById('cards-container');
+    this.closeErrorBtn = document.getElementById('close-error-btn');
     
-    console.log('providerSelect:', this.providerSelect);
+    this.addKeyModal = document.getElementById('add-key-modal');
+    this.newApiKeyInput = document.getElementById('new-api-key-input');
+    this.apiKeyLabel = document.getElementById('api-key-label');
+    this.toggleVisibilityBtn = document.getElementById('toggle-visibility-btn');
+    this.closeModalBtn = document.getElementById('close-modal-btn');
+    this.cancelAddBtn = document.getElementById('cancel-add-btn');
+    this.confirmAddBtn = document.getElementById('confirm-add-btn');
+    
+    this.addKeyBtn.disabled = true;
+    this.batchQueryBtn.disabled = true;
   }
 
   initEventListeners() {
     console.log('initEventListeners');
-    this.providerSelect.addEventListener('change', (e) => this.onProviderChange(e.target.value));
-    this.toggleVisibilityBtn.addEventListener('click', () => this.toggleApiKeyVisibility());
-    this.saveKeyBtn.addEventListener('click', () => this.saveApiKey());
-    this.deleteKeyBtn.addEventListener('click', () => this.deleteApiKey());
-    this.queryBtn.addEventListener('click', () => this.queryQuota());
-    this.refreshBtn.addEventListener('click', () => this.refreshQuota());
     
-    this.apiKeyInput.addEventListener('keypress', (e) => {
+    this.providerSelect.addEventListener('change', (e) => this.onProviderChange(e.target.value));
+    this.addKeyBtn.addEventListener('click', () => this.openAddKeyModal());
+    this.batchQueryBtn.addEventListener('click', () => this.batchQueryQuota());
+    
+    this.toggleVisibilityBtn.addEventListener('click', () => this.toggleApiKeyVisibility());
+    this.closeModalBtn.addEventListener('click', () => this.closeAddKeyModal());
+    this.cancelAddBtn.addEventListener('click', () => this.closeAddKeyModal());
+    this.confirmAddBtn.addEventListener('click', () => this.confirmAddKey());
+    this.newApiKeyInput.addEventListener('keypress', (e) => {
       if (e.key === 'Enter') {
-        this.queryQuota();
+        this.confirmAddKey();
+      }
+    });
+    
+    this.closeErrorBtn.addEventListener('click', () => this.hideError());
+    
+    this.addKeyModal.addEventListener('click', (e) => {
+      if (e.target.classList.contains('modal-overlay')) {
+        this.closeAddKeyModal();
+      }
+    });
+    
+    this.tableBody.addEventListener('click', (e) => {
+      const target = e.target.closest('button');
+      if (!target) return;
+      
+      const keyId = target.getAttribute('data-key-id');
+      if (!keyId) return;
+      
+      if (target.classList.contains('query-single-btn')) {
+        this.singleQueryQuota(keyId);
+      } else if (target.classList.contains('delete-key-btn')) {
+        this.deleteApiKey(keyId);
       }
     });
   }
@@ -104,280 +133,333 @@ class App {
       }
     } catch (error) {
       console.error('加载厂商列表异常:', error);
-      console.error('error.message:', error.message);
-      console.error('error.stack:', error.stack);
       this.showError('加载厂商列表失败: ' + error.message);
     }
   }
 
   async onProviderChange(providerId) {
     console.log('onProviderChange:', providerId);
-    this.hideAllSections();
+    
+    this.hideError();
+    this.apiKeysData.clear();
+    this.queryResults.clear();
+    this.currentProviderId = null;
+    this.currentProviderInfo = null;
+    this.currentTableColumns = [];
+    
+    this.addKeyBtn.disabled = true;
+    this.batchQueryBtn.disabled = true;
     
     if (!providerId) {
-      this.apiKeySection.style.display = 'none';
-      this.currentProviderId = null;
-      this.currentProviderInfo = null;
+      this.renderEmptyTable();
+      this.setStatus('idle', '就绪');
       return;
     }
 
     this.currentProviderId = providerId;
-    this.apiKeySection.style.display = 'block';
 
     try {
-      const result = await electronAPI.getProviderInfo(providerId);
-      console.log('getProviderInfo 结果:', result);
+      const infoResult = await electronAPI.getProviderInfo(providerId);
+      console.log('getProviderInfo 结果:', infoResult);
       
-      if (result.success) {
-        this.currentProviderInfo = result.data;
-        this.apiKeyLabel.textContent = (result.data.apiKeyLabel || 'API Key') + '：';
-        this.apiKeyInput.placeholder = `请输入${result.data.displayName || result.data.name}的` + (result.data.apiKeyLabel || 'API Key');
-        
-        if (result.data.hasApiKey) {
-          this.showKeyStatus('已保存密钥，可直接查询', 'info', '🔐');
-          this.deleteKeyBtn.style.display = 'inline-flex';
-        } else {
-          this.hideKeyStatus();
-          this.deleteKeyBtn.style.display = 'none';
-        }
+      if (infoResult.success) {
+        this.currentProviderInfo = infoResult.data;
+        this.apiKeyLabel.textContent = (infoResult.data.apiKeyLabel || 'API Key') + '：';
+        this.newApiKeyInput.placeholder = `请输入${infoResult.data.displayName || infoResult.data.name}的` + (infoResult.data.apiKeyLabel || 'API Key');
       }
+
+      const columnsResult = await electronAPI.getTableColumns(providerId);
+      console.log('getTableColumns 结果:', columnsResult);
+      
+      if (columnsResult.success) {
+        this.currentTableColumns = columnsResult.data;
+        this.renderTableHeader();
+      }
+
+      const keysResult = await electronAPI.getAllApiKeys(providerId);
+      console.log('getAllApiKeys 结果:', keysResult);
+      
+      if (keysResult.success && keysResult.data) {
+        keysResult.data.forEach(keyData => {
+          this.apiKeysData.set(keyData.keyId, keyData);
+          if (keyData.quotaData) {
+            this.queryResults.set(keyData.keyId, keyData.quotaData);
+          }
+        });
+      }
+
+      this.addKeyBtn.disabled = false;
+      this.batchQueryBtn.disabled = this.apiKeysData.size === 0;
+      
+      this.renderTableBody();
+      
+      if (this.apiKeysData.size > 0) {
+        this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+      } else {
+        this.setStatus('idle', '就绪，请添加 API Key');
+      }
+
     } catch (error) {
       console.error('加载厂商信息失败:', error);
       this.showError('加载厂商信息失败: ' + error.message);
     }
   }
 
-  toggleApiKeyVisibility() {
-    const isPassword = this.apiKeyInput.type === 'password';
-    this.apiKeyInput.type = isPassword ? 'text' : 'password';
-    this.toggleVisibilityBtn.textContent = isPassword ? '🙈' : '👁️';
-  }
-
-  async saveApiKey() {
-    const apiKey = this.apiKeyInput.value.trim();
+  renderTableHeader() {
+    this.tableHeaderRow.innerHTML = '';
     
-    if (!apiKey) {
-      this.showKeyStatus('请输入 API Key', 'error', '⚠️');
-      return;
-    }
-
-    try {
-      const result = await electronAPI.saveApiKey(this.currentProviderId, apiKey);
-      
-      if (result.success) {
-        this.showKeyStatus('密钥已保存', 'success', '✅');
-        this.deleteKeyBtn.style.display = 'inline-flex';
-      } else {
-        this.showKeyStatus('保存失败: ' + result.error, 'error', '❌');
+    this.currentTableColumns.forEach(col => {
+      const th = document.createElement('th');
+      th.textContent = col.label;
+      th.style.width = col.width || 'auto';
+      if (col.align === 'center') {
+        th.style.textAlign = 'center';
       }
-    } catch (error) {
-      this.showKeyStatus('保存失败: ' + error.message, 'error', '❌');
-    }
+      this.tableHeaderRow.appendChild(th);
+    });
   }
 
-  async deleteApiKey() {
-    if (!confirm('确定要删除已保存的密钥吗？')) {
-      return;
-    }
-
-    try {
-      const result = await electronAPI.deleteApiKey(this.currentProviderId);
-      
-      if (result.success) {
-        this.showKeyStatus('密钥已删除', 'info', '🗑️');
-        this.deleteKeyBtn.style.display = 'none';
-        this.apiKeyInput.value = '';
-      } else {
-        this.showKeyStatus('删除失败: ' + result.error, 'error', '❌');
-      }
-    } catch (error) {
-      this.showKeyStatus('删除失败: ' + error.message, 'error', '❌');
-    }
-  }
-
-  async queryQuota() {
-    if (!this.currentProviderId) {
-      this.showError('请先选择厂商');
-      return;
-    }
-
-    this.hideAllSections();
-    this.loadingSection.style.display = 'block';
-
-    try {
-      const apiKey = this.apiKeyInput.value.trim() || null;
-      console.log('查询额度, providerId:', this.currentProviderId, '有输入key:', !!apiKey);
-      
-      const result = await electronAPI.queryQuota(this.currentProviderId, apiKey);
-      console.log('查询结果:', result);
-
-      this.loadingSection.style.display = 'none';
-
-      if (result.success) {
-        this.lastQueryResult = result.data;
-        this.displayResults(result.data);
-      } else {
-        this.showError(result.error || '查询失败');
-      }
-    } catch (error) {
-      this.loadingSection.style.display = 'none';
-      console.error('查询异常:', error);
-      this.showError('查询失败: ' + error.message);
-    }
-  }
-
-  async refreshQuota() {
-    if (this.lastQueryResult) {
-      await this.queryQuota();
-    }
-  }
-
-  displayResults(data) {
-    this.resultsSection.style.display = 'block';
-    this.refreshBtn.style.display = 'inline-flex';
+  renderTableBody() {
+    this.tableBody.innerHTML = '';
     
-    const providerName = this.currentProviderInfo?.displayName || this.currentProviderInfo?.name || '查询';
-    this.resultsTitle.textContent = `${providerName} - 额度查询结果`;
-    
-    if (data.queryTime) {
-      const date = new Date(data.queryTime);
-      this.queryTime.textContent = '查询时间: ' + date.toLocaleString('zh-CN');
-    } else {
-      this.queryTime.textContent = '';
-    }
-
-    this.cardsContainer.innerHTML = '';
-
-    if (!data.models || data.models.length === 0) {
-      this.cardsContainer.innerHTML = `
-        <div class="empty-card">
-          <div class="empty-card-icon">📭</div>
-          <div class="empty-card-text">暂无额度数据</div>
-        </div>
-      `;
+    if (this.apiKeysData.size === 0) {
+      this.renderEmptyTable();
       return;
     }
 
-    const cardItems = [];
-
-    data.models.forEach(model => {
-      const hasInterval = model.interval && model.interval.total > 0;
-      const hasWeekly = model.weekly && model.weekly.total > 0;
-
-      if (hasInterval) {
-        cardItems.push(this.createModelCard(model, 'interval'));
-      }
-
-      if (hasWeekly) {
-        cardItems.push(this.createModelCard(model, 'weekly'));
-      }
-
-      if (!hasInterval && !hasWeekly) {
-        cardItems.push(this.createModelCard(model, 'interval'));
+    const allRows = [];
+    
+    this.apiKeysData.forEach((keyData, keyId) => {
+      const queryResult = this.queryResults.get(keyId);
+      
+      if (queryResult && queryResult.models && queryResult.models.length > 0) {
+        const tableData = this.formatTableData(queryResult, keyData, keyId);
+        tableData.forEach(row => allRows.push(row));
+      } else {
+        allRows.push({
+          keyId: keyId,
+          apiKey: keyData.apiKey,
+          isQuerying: this.queryingKeyIds.has(keyId),
+          hasError: !!keyData.lastError,
+          error: keyData.lastError,
+          isPlaceholder: true,
+        });
       }
     });
 
-    this.cardsContainer.innerHTML = cardItems.join('');
+    if (allRows.length === 0) {
+      this.renderEmptyTable();
+      return;
+    }
+
+    allRows.forEach(rowData => {
+      const tr = document.createElement('tr');
+      
+      if (rowData.isPlaceholder) {
+        const colSpan = this.currentTableColumns.length;
+        const td = document.createElement('td');
+        td.colSpan = colSpan;
+        td.style.textAlign = 'center';
+        td.style.padding = '2rem';
+        td.style.color = 'var(--text-secondary)';
+        
+        if (rowData.isQuerying) {
+          td.innerHTML = `<span style="display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
+            <span class="status-indicator loading" style="display: inline-block; margin: 0;"></span>
+            查询中... (Key: ${this.maskKey(rowData.apiKey)})
+          </span>`;
+        } else if (rowData.hasError) {
+          td.innerHTML = `<span style="color: var(--danger-color);">
+            查询失败 (Key: ${this.maskKey(rowData.apiKey)}): ${this.escapeHtml(rowData.error)}
+          </span>`;
+        } else {
+          td.innerHTML = `Key: ${this.maskKey(rowData.apiKey)} - 尚未查询`;
+        }
+        
+        tr.appendChild(td);
+      } else {
+        this.currentTableColumns.forEach(col => {
+          const td = document.createElement('td');
+          
+          if (col.align === 'center') {
+            td.style.textAlign = 'center';
+          }
+          
+          if (col.isAction) {
+            td.innerHTML = this.renderActionCell(rowData, rowData.keyId);
+            td.classList.add('action-cell');
+          } else {
+            const value = col.dataKey ? rowData[col.dataKey] : null;
+            if (col.formatter && typeof col.formatter === 'function') {
+              td.innerHTML = this.executeFormatter(col.formatter, value, rowData, rowData.keyId);
+            } else {
+              td.textContent = value != null ? value : '-';
+            }
+          }
+          
+          tr.appendChild(td);
+        });
+      }
+      
+      this.tableBody.appendChild(tr);
+    });
   }
 
-  createModelCard(model, type) {
-    const data = type === 'interval' ? model.interval : model.weekly;
-    const usageRate = data.usageRate || 0;
-    const usageClass = this.getUsageClass(usageRate);
-    const statusClass = this.getStatusClass(usageRate, data.total);
+  renderEmptyTable() {
+    const colSpan = this.currentTableColumns.length > 0 ? this.currentTableColumns.length : 8;
+    this.tableBody.innerHTML = `
+      <tr class="empty-row">
+        <td colspan="${colSpan}" class="empty-cell">无可用数据</td>
+      </tr>
+    `;
+  }
 
+  renderActionCell(rowData, keyId) {
+    const isQuerying = this.queryingKeyIds.has(keyId);
+    
+    return `
+      <div class="action-buttons" data-key-id="${keyId}">
+        <button class="btn btn-info btn-sm query-single-btn" data-key-id="${keyId}" title="查询" ${isQuerying ? 'disabled' : ''}>
+          ${isQuerying ? '⏳ 查询中' : '🔍 查询'}
+        </button>
+        <button class="btn btn-danger btn-sm delete-key-btn" data-key-id="${keyId}" title="删除" ${isQuerying ? 'disabled' : ''}>
+          🗑️ 删除
+        </button>
+      </div>
+    `;
+  }
+
+  formatTableData(queryResult, keyData, keyId) {
+    if (!queryResult || !queryResult.models || queryResult.models.length === 0) {
+      return [];
+    }
+
+    const rows = [];
+
+    queryResult.models.forEach(model => {
+      if (model.interval && model.interval.total > 0) {
+        rows.push(this.createTableRow(model, 'interval', queryResult.queryTime, keyData.apiKey, keyId));
+      }
+      if (model.weekly && model.weekly.total > 0) {
+        rows.push(this.createTableRow(model, 'weekly', queryResult.queryTime, keyData.apiKey, keyId));
+      }
+      if ((!model.interval || model.interval.total <= 0) && 
+          (!model.weekly || model.weekly.total <= 0)) {
+        rows.push(this.createTableRow(model, 'interval', queryResult.queryTime, keyData.apiKey, keyId));
+      }
+    });
+
+    return rows;
+  }
+
+  createTableRow(model, type, queryTime, apiKey, keyId) {
+    const data = type === 'interval' ? model.interval : model.weekly;
     const typeLabel = type === 'interval' ? '周期' : '周';
-    const badgeClass = type === 'interval' ? 'interval' : 'weekly';
 
     const validPeriod = data.startTime && data.endTime 
       ? `${data.startTime} ~ ${data.endTime}` 
       : '-';
 
-    return `
-      <div class="model-card status-${statusClass}">
-        <div class="model-card-header">
-          <div class="model-name" title="${this.escapeHtml(model.modelName)}">
-            ${this.escapeHtml(model.modelName)}
-          </div>
-          <span class="model-type-badge ${badgeClass}">${typeLabel}</span>
-        </div>
-        
-        <div class="model-stats">
-          <div class="stat-item">
-            <div class="stat-label">总额度</div>
-            <div class="stat-value">${data.total || 0}</div>
-          </div>
-          <div class="stat-item">
-            <div class="stat-label">已使用</div>
-            <div class="stat-value">${data.used || 0}</div>
-          </div>
-          <div class="stat-item">
-            <div class="stat-label">剩余</div>
-            <div class="stat-value ${data.remaining > 0 ? 'positive' : 'negative'}">
-              ${data.remaining || 0}
+    return {
+      keyId: keyId,
+      apiKey: apiKey,
+      modelName: model.modelName,
+      type: type,
+      typeLabel: typeLabel,
+      totalQuota: data.total || 0,
+      usedQuota: data.used || 0,
+      remainingQuota: data.remaining || 0,
+      usageRate: data.usageRate || 0,
+      periodTime: validPeriod,
+      remainsTime: data.remainsTime || '-',
+      startTime: data.startTime,
+      endTime: data.endTime,
+      queryTime: queryTime,
+    };
+  }
+
+  executeFormatter(formatter, value, row, keyId) {
+    try {
+      if (formatter.toString().includes('this.escapeHtml')) {
+        return this.formatterWithEscape(formatter, value, row, keyId);
+      }
+      
+      if (value == null && !row.apiKey) return '-';
+      
+      if (row.apiKey && formatter.toString().includes('mask')) {
+        return this.maskKey(row.apiKey);
+      }
+      
+      if (typeof value === 'number') {
+        if (formatter.toString().includes('toLocaleString')) {
+          return value.toLocaleString();
+        }
+        if (formatter.toString().includes('remaining')) {
+          const formatted = value.toLocaleString();
+          if (value <= 0) {
+            return `<span class="remaining-negative">${formatted}</span>`;
+          } else if (row.usageRate >= 80) {
+            return `<span class="remaining-warning">${formatted}</span>`;
+          }
+          return `<span class="remaining-positive">${formatted}</span>`;
+        }
+        if (formatter.toString().includes('progress') || formatter.toString().includes('usageRate')) {
+          let barClass = 'success';
+          if (value >= 80) barClass = 'danger';
+          else if (value >= 50) barClass = 'warning';
+          
+          return `
+            <div class="progress-bar-inline">
+              <div class="progress-bar-small">
+                <div class="progress-fill ${barClass}" style="width: ${Math.min(value, 100)}%"></div>
+              </div>
+              <span>${value}%</span>
             </div>
+          `;
+        }
+        return value.toLocaleString();
+      }
+      
+      if (formatter.toString().includes('type-badge') || formatter.toString().includes('modelName')) {
+        const typeBadge = row.typeLabel ? `<span class="type-badge type-${row.type}" style="display: inline-block; padding: 0.1rem 0.5rem; border-radius: 10px; font-size: 0.7rem; font-weight: 600; background: var(--primary-color); color: white; margin-top: 2px;">${this.escapeHtml(row.typeLabel)}</span>` : '';
+        return `
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
+            ${typeBadge}
           </div>
-        </div>
-        
-        <div class="progress-section">
-          <div class="progress-header">
-            <span class="progress-label">使用率</span>
-            <span class="progress-percent ${usageClass}">${usageRate}%</span>
+        `;
+      }
+      
+      if (formatter.toString().includes('periodTime') || formatter.toString().includes('remainsTime')) {
+        const remainsTime = row.remainsTime || '-';
+        return `
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span class="time-cell" title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
+            <span class="time-cell" style="font-size: 0.7rem; color: var(--text-muted);">剩余: ${this.escapeHtml(remainsTime)}</span>
           </div>
-          <div class="progress-bar-container">
-            <div class="progress-bar ${usageClass}" style="width: ${Math.min(usageRate, 100)}%"></div>
-          </div>
-        </div>
-        
-        <div class="model-info">
-          <div class="info-item">
-            <span class="info-label">有效期</span>
-            <span class="info-value">${validPeriod}</span>
-          </div>
-          <div class="info-item">
-            <span class="info-label">剩余时间</span>
-            <span class="info-value">${data.remainsTime || '-'}</span>
-          </div>
-        </div>
-      </div>
-    `;
+        `;
+      }
+      
+      return value != null ? value : '-';
+    } catch (e) {
+      console.error('Formatter error:', e);
+      return value != null ? value : '-';
+    }
   }
 
-  getUsageClass(rate) {
-    if (rate >= 80) return 'danger';
-    if (rate >= 50) return 'warning';
-    return 'success';
+  formatterWithEscape(formatter, value, row, keyId) {
+    if (formatter.toString().includes('model-key-cell') || formatter.toString().includes('mask')) {
+      return this.maskKey(row.apiKey || value);
+    }
+    return value != null ? value : '-';
   }
 
-  getStatusClass(rate, total) {
-    if (!total || total <= 0) return 'empty';
-    if (rate >= 80) return 'danger';
-    if (rate >= 50) return 'warning';
-    return 'success';
-  }
-
-  hideAllSections() {
-    this.loadingSection.style.display = 'none';
-    this.errorSection.style.display = 'none';
-    this.resultsSection.style.display = 'none';
-    this.refreshBtn.style.display = 'none';
-  }
-
-  showError(message) {
-    this.hideAllSections();
-    this.errorSection.style.display = 'block';
-    this.errorMessage.textContent = message;
-  }
-
-  showKeyStatus(message, type, icon) {
-    this.keyStatus.style.display = 'flex';
-    this.keyStatus.className = `key-status ${type}`;
-    this.keyStatus.querySelector('.status-icon').textContent = icon;
-    this.keyStatus.querySelector('.status-text').textContent = message;
-  }
-
-  hideKeyStatus() {
-    this.keyStatus.style.display = 'none';
+  maskKey(key) {
+    if (!key) return '-';
+    const masked = key.length > 12 
+      ? key.substring(0, 8) + '...' + key.substring(key.length - 4)
+      : key;
+    return `<span class="model-key-cell" title="${this.escapeHtml(key)}">${this.escapeHtml(masked)}</span>`;
   }
 
   escapeHtml(text) {
@@ -385,6 +467,270 @@ class App {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+  }
+
+  toggleApiKeyVisibility() {
+    const isPassword = this.newApiKeyInput.type === 'password';
+    this.newApiKeyInput.type = isPassword ? 'text' : 'password';
+    this.toggleVisibilityBtn.textContent = isPassword ? '🙈' : '👁️';
+  }
+
+  openAddKeyModal() {
+    if (!this.currentProviderId) {
+      this.showError('请先选择厂商');
+      return;
+    }
+    this.newApiKeyInput.value = '';
+    this.newApiKeyInput.type = 'password';
+    this.toggleVisibilityBtn.textContent = '👁️';
+    this.addKeyModal.style.display = 'flex';
+    this.newApiKeyInput.focus();
+  }
+
+  closeAddKeyModal() {
+    this.addKeyModal.style.display = 'none';
+  }
+
+  async confirmAddKey() {
+    const apiKey = this.newApiKeyInput.value.trim();
+    
+    if (!apiKey) {
+      this.showError('请输入 API Key');
+      return;
+    }
+
+    try {
+      this.setStatus('loading', '正在保存 API Key...');
+      
+      const result = await electronAPI.addApiKey(this.currentProviderId, apiKey);
+      console.log('addApiKey result:', result);
+      
+      if (result.success) {
+        const keyData = {
+          keyId: result.data.keyId,
+          providerId: this.currentProviderId,
+          apiKey: apiKey,
+          createdAt: new Date().toISOString(),
+        };
+        this.apiKeysData.set(result.data.keyId, keyData);
+        
+        this.closeAddKeyModal();
+        this.renderTableBody();
+        this.batchQueryBtn.disabled = false;
+        this.setStatus('success', 'API Key 添加成功');
+        setTimeout(() => {
+          this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+        }, 2000);
+      } else {
+        this.showError(result.error || '添加失败');
+        this.setStatus('error', '添加失败');
+      }
+    } catch (error) {
+      console.error('添加 API Key 失败:', error);
+      this.showError('添加失败: ' + error.message);
+      this.setStatus('error', '添加失败');
+    }
+  }
+
+  async deleteApiKey(keyId) {
+    if (!confirm('确定要删除这个 API Key 吗？')) {
+      return;
+    }
+
+    try {
+      this.setStatus('loading', '正在删除...');
+      
+      const result = await electronAPI.deleteApiKeyById(keyId);
+      console.log('deleteApiKeyById result:', result);
+      
+      if (result.success) {
+        this.apiKeysData.delete(keyId);
+        this.queryResults.delete(keyId);
+        
+        this.renderTableBody();
+        this.batchQueryBtn.disabled = this.apiKeysData.size === 0;
+        
+        if (this.apiKeysData.size > 0) {
+          this.setStatus('success', '删除成功');
+          setTimeout(() => {
+            this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+          }, 2000);
+        } else {
+          this.setStatus('success', '删除成功');
+          setTimeout(() => {
+            this.setStatus('idle', '就绪，请添加 API Key');
+          }, 2000);
+        }
+      } else {
+        this.showError(result.error || '删除失败');
+        this.setStatus('error', '删除失败');
+      }
+    } catch (error) {
+      console.error('删除 API Key 失败:', error);
+      this.showError('删除失败: ' + error.message);
+      this.setStatus('error', '删除失败');
+    }
+  }
+
+  async singleQueryQuota(keyId) {
+    if (this.isQuerying || this.queryingKeyIds.has(keyId)) {
+      return;
+    }
+
+    if (!this.currentProviderId) {
+      this.showError('请先选择厂商');
+      return;
+    }
+
+    this.queryingKeyIds.add(keyId);
+    this.isQuerying = true;
+    this.renderTableBody();
+    this.batchQueryBtn.disabled = true;
+    
+    const keyData = this.apiKeysData.get(keyId);
+    if (keyData) {
+      this.setStatus('loading', `正在查询: ${this.maskKeyText(keyData.apiKey)}`);
+    } else {
+      this.setStatus('loading', '正在查询...');
+    }
+
+    try {
+      const result = await electronAPI.queryQuota(this.currentProviderId, keyId);
+      console.log('queryQuota result:', result);
+      
+      if (result.success) {
+        this.queryResults.set(keyId, result.data);
+        
+        if (keyData) {
+          keyData.quotaData = result.data;
+          keyData.lastQueryTime = new Date().toISOString();
+          keyData.lastError = null;
+        }
+        
+        this.setStatus('success', '查询成功');
+        setTimeout(() => {
+          this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+        }, 2000);
+      } else {
+        if (keyData) {
+          keyData.lastError = result.error;
+          keyData.lastQueryTime = new Date().toISOString();
+        }
+        this.showError('查询失败: ' + result.error);
+        this.setStatus('error', '查询失败');
+      }
+    } catch (error) {
+      console.error('查询额度失败:', error);
+      if (keyData) {
+        keyData.lastError = error.message;
+        keyData.lastQueryTime = new Date().toISOString();
+      }
+      this.showError('查询失败: ' + error.message);
+      this.setStatus('error', '查询失败');
+    } finally {
+      this.queryingKeyIds.delete(keyId);
+      this.isQuerying = false;
+      this.batchQueryBtn.disabled = this.apiKeysData.size === 0;
+      this.renderTableBody();
+    }
+  }
+
+  async batchQueryQuota() {
+    if (this.isQuerying) {
+      return;
+    }
+
+    if (this.apiKeysData.size === 0) {
+      this.showError('没有可用的 API Key');
+      return;
+    }
+
+    this.isQuerying = true;
+    this.addKeyBtn.disabled = true;
+    this.batchQueryBtn.disabled = true;
+    
+    const keyIds = Array.from(this.apiKeysData.keys());
+    let successCount = 0;
+    let failCount = 0;
+    let totalCount = keyIds.length;
+
+    this.setStatus('loading', `批量查询中... (0/${totalCount})`);
+
+    for (let i = 0; i < keyIds.length; i++) {
+      const keyId = keyIds[i];
+      const keyData = this.apiKeysData.get(keyId);
+      
+      this.queryingKeyIds.add(keyId);
+      this.renderTableBody();
+      
+      this.setStatus('loading', `批量查询中... (${i + 1}/${totalCount}) - ${this.maskKeyText(keyData?.apiKey)}`);
+
+      try {
+        const result = await electronAPI.queryQuota(this.currentProviderId, keyId);
+        console.log('queryQuota result for', keyId, ':', result);
+        
+        if (result.success) {
+          this.queryResults.set(keyId, result.data);
+          if (keyData) {
+            keyData.quotaData = result.data;
+            keyData.lastQueryTime = new Date().toISOString();
+            keyData.lastError = null;
+          }
+          successCount++;
+        } else {
+          if (keyData) {
+            keyData.lastError = result.error;
+            keyData.lastQueryTime = new Date().toISOString();
+          }
+          failCount++;
+        }
+      } catch (error) {
+        console.error('查询额度失败:', error);
+        if (keyData) {
+          keyData.lastError = error.message;
+          keyData.lastQueryTime = new Date().toISOString();
+        }
+        failCount++;
+      } finally {
+        this.queryingKeyIds.delete(keyId);
+        this.renderTableBody();
+      }
+    }
+
+    this.isQuerying = false;
+    this.addKeyBtn.disabled = false;
+    this.batchQueryBtn.disabled = false;
+
+    if (failCount === 0) {
+      this.setStatus('success', `批量查询完成 - 成功 ${successCount} 个`);
+    } else {
+      this.setStatus('error', `批量查询完成 - 成功 ${successCount} 个, 失败 ${failCount} 个`);
+    }
+    
+    setTimeout(() => {
+      this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+    }, 3000);
+  }
+
+  maskKeyText(key) {
+    if (!key) return '-';
+    return key.length > 12 
+      ? key.substring(0, 8) + '...' + key.substring(key.length - 4)
+      : key;
+  }
+
+  setStatus(type, text) {
+    this.statusIndicator.className = 'status-indicator ' + type;
+    this.statusText.textContent = text;
+  }
+
+  showError(message) {
+    this.errorMessage.textContent = message;
+    this.errorContainer.style.display = 'flex';
+  }
+
+  hideError() {
+    this.errorContainer.style.display = 'none';
   }
 }
 

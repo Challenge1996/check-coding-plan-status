@@ -36,6 +36,16 @@ class ProviderRegistry {
     return provider.getProviderInfo();
   }
 
+  getTableColumns(providerId) {
+    const provider = this.getProvider(providerId);
+    return provider.getTableColumns();
+  }
+
+  formatTableData(providerId, queryResult) {
+    const provider = this.getProvider(providerId);
+    return provider.formatTableData(queryResult);
+  }
+
   async queryQuota(providerId, apiKey) {
     const provider = this.getProvider(providerId);
     return await provider.queryQuota(apiKey);
