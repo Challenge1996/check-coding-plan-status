@@ -46,7 +46,7 @@ class App {
     this.cancelAddBtn = document.getElementById('cancel-add-btn');
     this.confirmAddBtn = document.getElementById('confirm-add-btn');
     
-    this.addKeyBtn.disabled = true;
+    this.addKeyBtn.disabled = false;
     this.batchQueryBtn.disabled = true;
   }
 
@@ -333,13 +333,13 @@ class App {
             td.style.textAlign = 'center';
           }
           
-          if (col.isAction) {
+          if (col.formatterType === 'actions') {
             td.innerHTML = this.renderActionCell(rowData, rowData.keyId);
             td.classList.add('action-cell');
           } else {
             const value = col.dataKey ? rowData[col.dataKey] : null;
-            if (col.formatter && typeof col.formatter === 'function') {
-              td.innerHTML = this.executeFormatter(col.formatter, value, rowData, rowData.keyId);
+            if (col.formatterType) {
+              td.innerHTML = this.formatCell(col.formatterType, value, rowData, rowData.keyId);
             } else {
               td.textContent = value != null ? value : '-';
             }
@@ -431,23 +431,26 @@ class App {
     };
   }
 
-  executeFormatter(formatter, value, row, keyId) {
+  formatCell(formatterType, value, row, keyId) {
     try {
-      if (formatter.toString().includes('this.escapeHtml')) {
-        return this.formatterWithEscape(formatter, value, row, keyId);
-      }
-      
-      if (value == null && !row.apiKey) return '-';
-      
-      if (row.apiKey && formatter.toString().includes('mask')) {
-        return this.maskKey(row.apiKey);
-      }
-      
-      if (typeof value === 'number') {
-        if (formatter.toString().includes('toLocaleString')) {
-          return value.toLocaleString();
-        }
-        if (formatter.toString().includes('remaining')) {
+      switch (formatterType) {
+        case 'apiKey':
+          return this.maskKey(row.apiKey || value);
+        
+        case 'modelName':
+          const typeBadge = row.typeLabel ? `<span class="type-badge type-${row.type}">${this.escapeHtml(row.typeLabel)}</span>` : '';
+          return `
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              <span title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
+              ${typeBadge}
+            </div>
+          `;
+        
+        case 'number':
+          return value != null ? value.toLocaleString() : '-';
+        
+        case 'remaining':
+          if (value == null) return '-';
           const formatted = value.toLocaleString();
           if (value <= 0) {
             return `<span class="remaining-negative">${formatted}</span>`;
@@ -455,8 +458,9 @@ class App {
             return `<span class="remaining-warning">${formatted}</span>`;
           }
           return `<span class="remaining-positive">${formatted}</span>`;
-        }
-        if (formatter.toString().includes('progress') || formatter.toString().includes('usageRate')) {
+        
+        case 'progress':
+          if (value == null) return '-';
           let barClass = 'success';
           if (value >= 80) barClass = 'danger';
           else if (value >= 50) barClass = 'warning';
@@ -469,42 +473,23 @@ class App {
               <span>${value}%</span>
             </div>
           `;
-        }
-        return value.toLocaleString();
+        
+        case 'periodTime':
+          const remainsTime = row.remainsTime || '-';
+          return `
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              <span class="time-cell" title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
+              <span class="time-cell" style="font-size: 0.7rem; color: var(--text-muted);">剩余: ${this.escapeHtml(remainsTime)}</span>
+            </div>
+          `;
+        
+        default:
+          return value != null ? value : '-';
       }
-      
-      if (formatter.toString().includes('type-badge') || formatter.toString().includes('modelName')) {
-        const typeBadge = row.typeLabel ? `<span class="type-badge type-${row.type}">${this.escapeHtml(row.typeLabel)}</span>` : '';
-        return `
-          <div style="display: flex; flex-direction: column; gap: 2px;">
-            <span title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
-            ${typeBadge}
-          </div>
-        `;
-      }
-      
-      if (formatter.toString().includes('periodTime') || formatter.toString().includes('remainsTime')) {
-        const remainsTime = row.remainsTime || '-';
-        return `
-          <div style="display: flex; flex-direction: column; gap: 2px;">
-            <span class="time-cell" title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
-            <span class="time-cell" style="font-size: 0.7rem; color: var(--text-muted);">剩余: ${this.escapeHtml(remainsTime)}</span>
-          </div>
-        `;
-      }
-      
-      return value != null ? value : '-';
     } catch (e) {
       console.error('Formatter error:', e);
       return value != null ? value : '-';
     }
-  }
-
-  formatterWithEscape(formatter, value, row, keyId) {
-    if (formatter.toString().includes('model-key-cell') || formatter.toString().includes('mask')) {
-      return this.maskKey(row.apiKey || value);
-    }
-    return value != null ? value : '-';
   }
 
   maskKey(key) {
