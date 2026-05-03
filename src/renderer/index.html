@@ -14,7 +14,6 @@
           <label for="provider-select">选择厂商：</label>
           <select id="provider-select" class="form-control">
             <option value="">-- 请选择厂商 --</option>
-            <option value="Minimax">Minimax</option>
           </select>
         </div>
       </div>
@@ -37,7 +36,7 @@
           </thead>
           <tbody id="table-body">
             <tr class="empty-row">
-              <td colspan="8" class="empty-cell">无可用数据</td>
+              <td colspan="9" class="empty-cell">无可用数据</td>
             </tr>
           </tbody>
         </table>
@@ -65,6 +64,12 @@
         </div>
         <div class="modal-body">
           <div class="form-group">
+            <label for="modal-provider-select">选择厂商：</label>
+            <select id="modal-provider-select" class="form-control">
+              <option value="">-- 请选择厂商 --</option>
+            </select>
+          </div>
+          <div class="form-group">
             <label for="new-api-key-input" id="api-key-label">API Key：</label>
             <div class="api-key-input-group">
               <input type="password" id="new-api-key-input" class="form-control" placeholder="请输入 API Key">
@@ -74,9 +79,9 @@
             </div>
           </div>
         </div>
-        <div class="modal-footer">
-          <button id="cancel-add-btn" class="btn btn-secondary">取消</button>
-          <button id="confirm-add-btn" class="btn btn-primary">确认添加</button>
+        <div class="modal-footer-vertical">
+          <button id="confirm-add-btn" class="btn btn-primary btn-full-width">确认添加</button>
+          <button id="cancel-add-btn" class="btn btn-secondary btn-full-width">取消</button>
         </div>
       </div>
     </div>

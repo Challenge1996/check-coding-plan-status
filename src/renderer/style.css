@@ -565,6 +565,26 @@ select.form-control {
   padding: 1rem 1.5rem 1.5rem;
 }
 
+.modal-footer-vertical {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem 1.5rem;
+}
+
+.btn-full-width {
+  width: 100%;
+  padding: 0.875rem 1.5rem;
+}
+
+.modal-body .form-group {
+  margin-bottom: 1.25rem;
+}
+
+.modal-body .form-group:last-child {
+  margin-bottom: 0;
+}
+
 .progress-bar-inline {
   display: inline-flex;
   align-items: center;

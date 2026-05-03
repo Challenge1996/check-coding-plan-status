@@ -10,6 +10,7 @@ class App {
     this.currentProviderId = null;
     this.currentProviderInfo = null;
     this.currentTableColumns = [];
+    this.providersList = [];
     this.apiKeysData = new Map();
     this.queryResults = new Map();
     this.isQuerying = false;
@@ -37,6 +38,7 @@ class App {
     this.closeErrorBtn = document.getElementById('close-error-btn');
     
     this.addKeyModal = document.getElementById('add-key-modal');
+    this.modalProviderSelect = document.getElementById('modal-provider-select');
     this.newApiKeyInput = document.getElementById('new-api-key-input');
     this.apiKeyLabel = document.getElementById('api-key-label');
     this.toggleVisibilityBtn = document.getElementById('toggle-visibility-btn');
@@ -115,18 +117,31 @@ class App {
       
       if (result.success && result.data && result.data.length > 0) {
         console.log('找到', result.data.length, '个厂商');
+        this.providersList = result.data;
         
         this.providerSelect.innerHTML = '<option value="">-- 请选择厂商 --</option>';
+        this.modalProviderSelect.innerHTML = '<option value="">-- 请选择厂商 --</option>';
         
         result.data.forEach(provider => {
           console.log('添加厂商选项:', provider);
-          const option = document.createElement('option');
-          option.value = provider.id;
-          option.textContent = provider.displayName || provider.name;
-          this.providerSelect.appendChild(option);
+          
+          const option1 = document.createElement('option');
+          option1.value = provider.id;
+          option1.textContent = provider.displayName || provider.name;
+          this.providerSelect.appendChild(option1);
+          
+          const option2 = document.createElement('option');
+          option2.value = provider.id;
+          option2.textContent = provider.displayName || provider.name;
+          this.modalProviderSelect.appendChild(option2);
         });
         
         console.log('下拉列表现在有', this.providerSelect.options.length, '个选项');
+        
+        this.addKeyBtn.disabled = false;
+        
+        await this.loadAllApiKeys();
+        
       } else {
         console.error('厂商列表为空:', result);
         this.showError('未找到可用的厂商配置: ' + (result.error || '数据为空'));
@@ -137,22 +152,51 @@ class App {
     }
   }
 
+  async loadAllApiKeys() {
+    console.log('loadAllApiKeys 开始');
+    
+    try {
+      const result = await electronAPI.getAllApiKeys('all');
+      console.log('getAllApiKeys 结果:', result);
+      
+      if (result.success && result.data) {
+        this.apiKeysData.clear();
+        this.queryResults.clear();
+        
+        result.data.forEach(keyData => {
+          this.apiKeysData.set(keyData.keyId, keyData);
+          if (keyData.quotaData) {
+            this.queryResults.set(keyData.keyId, keyData.quotaData);
+          }
+        });
+        
+        if (this.apiKeysData.size > 0) {
+          this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key，请选择厂商筛选`);
+        } else {
+          this.setStatus('idle', '就绪，请添加 API Key');
+        }
+      }
+    } catch (error) {
+      console.error('加载 API Keys 失败:', error);
+      this.showError('加载 API Keys 失败: ' + error.message);
+    }
+  }
+
   async onProviderChange(providerId) {
     console.log('onProviderChange:', providerId);
     
     this.hideError();
-    this.apiKeysData.clear();
-    this.queryResults.clear();
     this.currentProviderId = null;
     this.currentProviderInfo = null;
     this.currentTableColumns = [];
     
-    this.addKeyBtn.disabled = true;
     this.batchQueryBtn.disabled = true;
     
     if (!providerId) {
+      this.apiKeysData.clear();
+      this.queryResults.clear();
       this.renderEmptyTable();
-      this.setStatus('idle', '就绪');
+      this.setStatus('idle', '请选择厂商');
       return;
     }
 
@@ -179,6 +223,9 @@ class App {
       const keysResult = await electronAPI.getAllApiKeys(providerId);
       console.log('getAllApiKeys 结果:', keysResult);
       
+      this.apiKeysData.clear();
+      this.queryResults.clear();
+      
       if (keysResult.success && keysResult.data) {
         keysResult.data.forEach(keyData => {
           this.apiKeysData.set(keyData.keyId, keyData);
@@ -188,7 +235,6 @@ class App {
         });
       }
 
-      this.addKeyBtn.disabled = false;
       this.batchQueryBtn.disabled = this.apiKeysData.size === 0;
       
       this.renderTableBody();
@@ -239,6 +285,7 @@ class App {
         allRows.push({
           keyId: keyId,
           apiKey: keyData.apiKey,
+          providerId: keyData.providerId,
           isQuerying: this.queryingKeyIds.has(keyId),
           hasError: !!keyData.lastError,
           error: keyData.lastError,
@@ -256,7 +303,7 @@ class App {
       const tr = document.createElement('tr');
       
       if (rowData.isPlaceholder) {
-        const colSpan = this.currentTableColumns.length;
+        const colSpan = this.currentTableColumns.length > 0 ? this.currentTableColumns.length : 8;
         const td = document.createElement('td');
         td.colSpan = colSpan;
         td.style.textAlign = 'center';
@@ -273,7 +320,8 @@ class App {
             查询失败 (Key: ${this.maskKey(rowData.apiKey)}): ${this.escapeHtml(rowData.error)}
           </span>`;
         } else {
-          td.innerHTML = `Key: ${this.maskKey(rowData.apiKey)} - 尚未查询`;
+          const providerName = this.getProviderDisplayName(rowData.providerId);
+          td.innerHTML = `厂商: ${providerName} | Key: ${this.maskKey(rowData.apiKey)} - 尚未查询`;
         }
         
         tr.appendChild(td);
@@ -305,8 +353,13 @@ class App {
     });
   }
 
+  getProviderDisplayName(providerId) {
+    const provider = this.providersList.find(p => p.id === providerId);
+    return provider ? (provider.displayName || provider.name) : providerId;
+  }
+
   renderEmptyTable() {
-    const colSpan = this.currentTableColumns.length > 0 ? this.currentTableColumns.length : 8;
+    const colSpan = this.currentTableColumns.length > 0 ? this.currentTableColumns.length : 9;
     this.tableBody.innerHTML = `
       <tr class="empty-row">
         <td colspan="${colSpan}" class="empty-cell">无可用数据</td>
@@ -421,7 +474,7 @@ class App {
       }
       
       if (formatter.toString().includes('type-badge') || formatter.toString().includes('modelName')) {
-        const typeBadge = row.typeLabel ? `<span class="type-badge type-${row.type}" style="display: inline-block; padding: 0.1rem 0.5rem; border-radius: 10px; font-size: 0.7rem; font-weight: 600; background: var(--primary-color); color: white; margin-top: 2px;">${this.escapeHtml(row.typeLabel)}</span>` : '';
+        const typeBadge = row.typeLabel ? `<span class="type-badge type-${row.type}">${this.escapeHtml(row.typeLabel)}</span>` : '';
         return `
           <div style="display: flex; flex-direction: column; gap: 2px;">
             <span title="${this.escapeHtml(value || '-')}">${this.escapeHtml(value || '-')}</span>
@@ -476,15 +529,12 @@ class App {
   }
 
   openAddKeyModal() {
-    if (!this.currentProviderId) {
-      this.showError('请先选择厂商');
-      return;
-    }
+    this.modalProviderSelect.value = '';
     this.newApiKeyInput.value = '';
     this.newApiKeyInput.type = 'password';
     this.toggleVisibilityBtn.textContent = '👁️';
     this.addKeyModal.style.display = 'flex';
-    this.newApiKeyInput.focus();
+    this.modalProviderSelect.focus();
   }
 
   closeAddKeyModal() {
@@ -492,7 +542,13 @@ class App {
   }
 
   async confirmAddKey() {
+    const providerId = this.modalProviderSelect.value;
     const apiKey = this.newApiKeyInput.value.trim();
+    
+    if (!providerId) {
+      this.showError('请选择厂商');
+      return;
+    }
     
     if (!apiKey) {
       this.showError('请输入 API Key');
@@ -502,24 +558,31 @@ class App {
     try {
       this.setStatus('loading', '正在保存 API Key...');
       
-      const result = await electronAPI.addApiKey(this.currentProviderId, apiKey);
+      const result = await electronAPI.addApiKey(providerId, apiKey);
       console.log('addApiKey result:', result);
       
       if (result.success) {
         const keyData = {
           keyId: result.data.keyId,
-          providerId: this.currentProviderId,
+          providerId: providerId,
           apiKey: apiKey,
           createdAt: new Date().toISOString(),
         };
         this.apiKeysData.set(result.data.keyId, keyData);
         
         this.closeAddKeyModal();
-        this.renderTableBody();
-        this.batchQueryBtn.disabled = false;
+        
+        if (this.currentProviderId === providerId || !this.currentProviderId) {
+          this.renderTableBody();
+        }
+        
         this.setStatus('success', 'API Key 添加成功');
         setTimeout(() => {
-          this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+          if (this.apiKeysData.size > 0) {
+            this.setStatus('idle', `已加载 ${this.apiKeysData.size} 个 API Key`);
+          } else {
+            this.setStatus('idle', '就绪，请添加 API Key');
+          }
         }, 2000);
       } else {
         this.showError(result.error || '添加失败');
@@ -548,7 +611,10 @@ class App {
         this.queryResults.delete(keyId);
         
         this.renderTableBody();
-        this.batchQueryBtn.disabled = this.apiKeysData.size === 0;
+        
+        if (this.currentProviderId) {
+          this.batchQueryBtn.disabled = this.apiKeysData.size === 0;
+        }
         
         if (this.apiKeysData.size > 0) {
           this.setStatus('success', '删除成功');
@@ -577,8 +643,15 @@ class App {
       return;
     }
 
-    if (!this.currentProviderId) {
-      this.showError('请先选择厂商');
+    const keyData = this.apiKeysData.get(keyId);
+    if (!keyData) {
+      this.showError('未找到 API Key 数据');
+      return;
+    }
+
+    const providerId = keyData.providerId;
+    if (!providerId) {
+      this.showError('API Key 缺少厂商信息');
       return;
     }
 
@@ -587,15 +660,10 @@ class App {
     this.renderTableBody();
     this.batchQueryBtn.disabled = true;
     
-    const keyData = this.apiKeysData.get(keyId);
-    if (keyData) {
-      this.setStatus('loading', `正在查询: ${this.maskKeyText(keyData.apiKey)}`);
-    } else {
-      this.setStatus('loading', '正在查询...');
-    }
+    this.setStatus('loading', `正在查询: ${this.maskKeyText(keyData.apiKey)}`);
 
     try {
-      const result = await electronAPI.queryQuota(this.currentProviderId, keyId);
+      const result = await electronAPI.queryQuota(providerId, keyId);
       console.log('queryQuota result:', result);
       
       if (result.success) {
@@ -666,7 +734,7 @@ class App {
       this.setStatus('loading', `批量查询中... (${i + 1}/${totalCount}) - ${this.maskKeyText(keyData?.apiKey)}`);
 
       try {
-        const result = await electronAPI.queryQuota(this.currentProviderId, keyId);
+        const result = await electronAPI.queryQuota(keyData.providerId, keyId);
         console.log('queryQuota result for', keyId, ':', result);
         
         if (result.success) {
