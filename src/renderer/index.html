@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coding Plan 额度查询工具</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <div class="form-group">
+          <label for="provider-select">选择厂商：</label>
+          <select id="provider-select" class="form-control">
+            <option value="">-- 请选择厂商 --</option>
+          </select>
+        </div>
+      </div>
+      <div class="top-bar-right">
+        <button id="add-key-btn" class="btn btn-primary">
+          ➕ 添加 Key
+        </button>
+        <button id="batch-query-btn" class="btn btn-success">
+          🔄 批量查询
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <div class="table-container">
+        <table id="quota-table" class="quota-table">
+          <thead>
+            <tr id="table-header-row">
+            </tr>
+          </thead>
+          <tbody id="table-body">
+            <tr class="empty-row">
+              <td colspan="9" class="empty-cell">无可用数据</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="status-section">
+        <div id="status-indicator" class="status-indicator idle"></div>
+        <span id="status-text" class="status-text">就绪</span>
+      </div>
+      <div id="error-container" class="error-container" style="display: none;">
+        <span class="error-icon">⚠️</span>
+        <span id="error-message" class="error-message"></span>
+        <button id="close-error-btn" class="close-error-btn">✕</button>
+      </div>
+    </footer>
+
+    <div id="add-key-modal" class="modal" style="display: none;">
+      <div class="modal-overlay"></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>添加 API Key</h3>
+          <button id="close-modal-btn" class="close-modal-btn">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="modal-provider-select">选择厂商：</label>
+            <select id="modal-provider-select" class="form-control">
+              <option value="">-- 请选择厂商 --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="new-api-key-input" id="api-key-label">API Key：</label>
+            <div class="api-key-input-group">
+              <input type="password" id="new-api-key-input" class="form-control" placeholder="请输入 API Key">
+              <button id="toggle-visibility-btn" class="btn btn-secondary" title="显示/隐藏">
+                👁️
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer-vertical">
+          <button id="confirm-add-btn" class="btn btn-primary btn-full-width">确认添加</button>
+          <button id="cancel-add-btn" class="btn btn-secondary btn-full-width">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
